@@ -50,7 +50,7 @@
  * - The controller has no Wi-Fi, web interface, or network control.
  *
  * STATUS
- * Version 1.0.0. See README.md for tested configuration and results.
+ * Version 1.0.1. See README.md for tested configuration and results.
  *
  * LICENCE
  * MIT. See the repository's LICENSE file.
@@ -162,7 +162,7 @@ export function Name() {
 }
 
 export function Version() {
-    return "1.0.0";
+    return "1.0.1";
 }
 
 export function Publisher() {
@@ -358,16 +358,15 @@ function writeFrame() {
     try {
         const written = serial.write(frame);
 
-        if (
-            typeof written === "number" &&
-            written < frame.length &&
-            !writeWarningLogged
-        ) {
-            log(`Short serial write: ${written}/${frame.length} bytes.`);
+        if (written === frame.length) return true;
+
+        if (!writeWarningLogged) {
+            log(`Incomplete serial write: expected ${frame.length} bytes, got ${written}.`);
             writeWarningLogged = true;
         }
 
-        return true;
+        closeSerial();
+        return false;
     } catch (error) {
         if (!writeWarningLogged) {
             log(`Serial write error: ${String(error)}`);

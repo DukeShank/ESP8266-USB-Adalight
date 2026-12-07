@@ -31,7 +31,7 @@ This repository documents one tested installation:
 | ESP8266 PlatformIO platform | `espressif8266@4.2.1` |
 | LED library | `makuna/NeoPixelBus@2.8.4` |
 
-Other boards, USB-to-serial interfaces, LED chipsets, LED counts, wiring layouts, and software versions may require changes and additional testing. See [Status](#status) for the tests of version 1.0.0.
+Other boards, USB-to-serial interfaces, LED chipsets, LED counts, wiring layouts, and software versions may require changes and additional testing. See [Status](#status) for the hardware and host checks for each version.
 
 ## Repository layout
 
@@ -179,7 +179,7 @@ The ESP8266 serial ROM bootloader provides a recovery path if the application fi
 2. In SignalRGB, open the controller's **Device Information** page and click **Plugins**. This opens the custom user-plugin directory SignalRGB is using. Copy `ESP8266-USB-Adalight.js` into that directory; do not assume the directory is on the Windows system drive.
 3. **Updating from a version before 1.0.0:** delete `WLED-USB-Adalight.js` from the same directory. Both files match the same USB VID/PID, so keeping both causes a device-match conflict.
 4. Fully exit SignalRGB from its system-tray icon and launch it again.
-5. Confirm the controller appears as **ESP8266 USB Adalight (111 LEDs)**, version **1.0.0**, and that the plugin origin is **User**.
+5. Confirm the controller appears as **ESP8266 USB Adalight (111 LEDs)** and the plugin origin is **User**.
 6. Check the device console for a successful connection to the controller's COM port at **230400 baud**.
 7. **Updating from a version before 1.0.0:** the device name changed from "WLED USB Adalight (111 LEDs)", so SignalRGB treats it as a new device. Place and scale it again on the **Layouts** page.
 
@@ -214,6 +214,13 @@ Each frame consists of:
 For 111 LEDs, the header is `41 64 61 00 6E 3B`, the payload is 333 bytes and the complete frame is 339 bytes. The plugin sends RGB triplets; the firmware/library applies the strip's GRB output order.
 
 ## Status
+
+### Version 1.0.1
+
+The plugin closes the serial port if a write throws or reports fewer bytes than the full 339-byte frame. Rendering resumes through the existing reconnect logic.
+
+- **Live on SignalRGB 2.5.86:** The local plugin loaded, retried after COM14 initially reported access denied, then opened the port at 230400 baud and resumed rendering.
+- **Mocked serial checks:** Full-frame output, short and failed writes, reconnect, and the all-black shutdown frame passed.
 
 ### Version 1.0.0
 
