@@ -23,7 +23,7 @@
  *
  * SERIAL CONFIGURATION
  * - Protocol: Adalight
- * - Baud rate: 230400
+ * - Baud rate: 230400 by default, or 460800 with matching standalone firmware
  * - Format: 8 data bits, no parity, 1 stop bit (8-N-1)
  * - Minimum frame gap: 20 ms. SignalRGB calls Render() every 30 ms
  *   by default, so one frame is sent per Render() call.
@@ -31,6 +31,7 @@
  * SETTINGS
  * - Lighting Mode: "Canvas" (effect colours) or "Forced" (one colour)
  * - Forced Color: colour used in Forced mode
+ * - Serial Baud Rate: must match the firmware; takes effect on the next connection
  *
  * EXIT AND SLEEP
  * Shutdown() sends one all-black frame and then closes the port, so
@@ -50,7 +51,7 @@
  * - The controller has no Wi-Fi, web interface, or network control.
  *
  * STATUS
- * Version 1.0.1. See README.md for tested configuration and results.
+ * Version 1.0.2. See README.md for tested configuration and results.
  *
  * LICENCE
  * MIT. See the repository's LICENSE file.
@@ -58,14 +59,15 @@
 import serial from "@SignalRGB/serial";
 
 /* global
-device:readonly, LightingMode:readonly, forcedColor:readonly
+device:readonly, LightingMode:readonly, forcedColor:readonly, SerialBaudRate:readonly
 */
 
 const LOG_PREFIX = "[ESP8266 USB Adalight]";
 
 // Hardware configuration
 const LED_COUNT = 111;
-const BAUD_RATE = 230400;
+const DEFAULT_BAUD_RATE = 230400;
+const HIGH_BAUD_RATE = 460800;
 
 // One 339-byte frame needs about 14.7 ms on the wire at 230400 baud
 // (10 bits per byte). Writing 111 LEDs takes about 3.3 ms in the
@@ -155,6 +157,7 @@ let lastFrameTime = 0;
 let lastConnectAttempt = -Infinity;
 let connectionWarningLogged = false;
 let writeWarningLogged = false;
+let cachedForcedColor = null;
 
 // Device identity
 export function Name() {
@@ -162,7 +165,7 @@ export function Name() {
 }
 
 export function Version() {
-    return "1.0.1";
+    return "1.0.2";
 }
 
 export function Publisher() {
@@ -229,6 +232,14 @@ export function ControllableParameters() {
             max: "360",
             type: "color",
             default: "#009bde"
+        },
+        {
+            property: "SerialBaudRate",
+            group: "lighting",
+            label: "Serial Baud Rate",
+            type: "combobox",
+            values: ["230400", "460800"],
+            default: "230400"
         }
     ];
 }
@@ -258,9 +269,12 @@ function connectSerial() {
     if (now - lastConnectAttempt < RECONNECT_INTERVAL_MS) return;
     lastConnectAttempt = now;
 
+    const baudRate = typeof SerialBaudRate !== "undefined" &&
+        Number(SerialBaudRate) === HIGH_BAUD_RATE ? HIGH_BAUD_RATE : DEFAULT_BAUD_RATE;
+
     try {
         const opened = serial.connect({
-            baudRate: BAUD_RATE,
+            baudRate,
             parity: "None",
             dataBits: 8,
             stopBits: "One"
@@ -333,18 +347,25 @@ function hexToRgb(hex) {
 function fillFrameColors() {
     const forced = typeof LightingMode !== "undefined" &&
         LightingMode === "Forced";
-    const forcedRgb = forced ? hexToRgb(forcedColor) : null;
+    if (forced) {
+        const colorKey = String(forcedColor);
+        if (colorKey === cachedForcedColor) return;
 
+        const [red, green, blue] = hexToRgb(colorKey);
+        for (let offset = HEADER_LENGTH; offset < FRAME_LENGTH; offset += 3) {
+            frame[offset] = red;
+            frame[offset + 1] = green;
+            frame[offset + 2] = blue;
+        }
+        cachedForcedColor = colorKey;
+        return;
+    }
+
+    cachedForcedColor = null;
     let offset = HEADER_LENGTH;
 
-    for (let index = 0; index < LED_COUNT; index++) {
-        let color = forcedRgb;
-
-        if (!forced) {
-            // Colour at the physical LED's mapped canvas position.
-            const [x, y] = ledPositions[index];
-            color = device.color(x, y);
-        }
+    for (const [x, y] of ledPositions) {
+        const color = device.color(x, y);
 
         frame[offset++] = toByte(color && color[0]);
         frame[offset++] = toByte(color && color[1]);
@@ -401,6 +422,7 @@ export function Render() {
 export function Shutdown() {
     try {
         if (serial.isConnected()) {
+            cachedForcedColor = null;
             frame.fill(0, HEADER_LENGTH);
             writeFrame();
         }

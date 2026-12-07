@@ -11,7 +11,7 @@
  * - ESP8266 NodeMCU / ESP-12E with a CH340 USB-to-serial interface
  * - 111 WS2812B / compatible WS281x LEDs, GRB colour order
  * - LED data: GPIO2 (UART1 TX, often labelled D4)
- * - Host serial: GPIO3 (UART0 RX), 230400 baud, 8-N-1
+ * - Host serial: GPIO3 (UART0 RX), 8-N-1, 230400 baud by default
  *
  * FRAME HANDLING
  * - Accepts only frames for exactly LED_COUNT LEDs with a valid
@@ -43,7 +43,10 @@
 // Hardware configuration
 constexpr uint16_t LED_COUNT = 111;
 
-constexpr uint32_t SERIAL_BAUD = 230400;
+#ifndef ADALIGHT_SERIAL_BAUD
+#define ADALIGHT_SERIAL_BAUD 230400
+#endif
+constexpr uint32_t SERIAL_BAUD = ADALIGHT_SERIAL_BAUD;
 constexpr uint16_t SERIAL_RX_BUFFER = 1024;
 
 // Protocol and timeout configuration

@@ -21,7 +21,7 @@ This repository documents one tested installation:
 | LED output | UART1 TX, GPIO2 (often labelled D4) |
 | LED colour order | GRB |
 | Host serial input | UART0 RX, GPIO3 |
-| Runtime serial baud | 230400 baud, 8-N-1 |
+| Runtime serial baud | 230400 baud by default or 460800 with the matching build, 8-N-1 |
 | Adalight frame size | 339 bytes (6-byte header + 333-byte RGB payload) |
 | Minimum plugin frame gap | 20 ms |
 | No-valid-frame timeout | 2500 ms |
@@ -72,7 +72,7 @@ The firmware handles the sequential LED data only. It does not know the monitor'
 
 The firmware uses the ESP8266's two UARTs for separate jobs:
 
-- **UART0 RX / GPIO3:** receives Adalight data from SignalRGB at 230400 baud.
+- **UART0 RX / GPIO3:** receives Adalight data from SignalRGB at the configured baud rate.
 - **UART1 TX / GPIO2:** outputs the WS2812-compatible LED waveform through NeoPixelBus's `NeoEsp8266Uart1Ws2812xMethod`.
 
 UART1's WS2812 output method is fixed to GPIO2 on this target. The LED output pin is therefore not a freely configurable GPIO setting in this implementation.
@@ -90,11 +90,19 @@ The tested 111-LED strip follows the perimeter of a monitor, starting at the bot
 
 The plugin maps these LEDs onto a 37 × 22 SignalRGB canvas so effects follow the physical strip path. For a different LED count or routing, change `LED_COUNT` and `ledPositions` in the plugin and `LED_COUNT` in the firmware, then rebuild the firmware.
 
+## Optional 460800-baud setup
+
+From the repository root, build the matching standalone firmware with `pio run -d firmware -e nodemcuv2_460800`. To flash it, quit SignalRGB to free the serial port, then run `pio run -d firmware -e nodemcuv2_460800 -t upload`.
+
+In SignalRGB, set the controller’s **Serial Baud Rate** to **460800**. Toggle streaming off and on to reopen the port, then check the device console for a connection at 460800 baud and confirm the strip follows the effect. A matching baud setting is required on both sides.
+
+The 20 ms frame gap is the same at either baud rate. At 460800, the 339-byte frame takes about 7.4 ms on the wire. To restore 230400, flash `nodemcuv2`, select **230400** and reopen the port. The archived WLED build uses 230400.
+
 ## Firmware behaviour
 
 The standalone firmware is deliberately limited to the functions required by this installation:
 
-- Receives Adalight over UART0 at 230400 baud, 8-N-1.
+- Receives Adalight over UART0 at the firmware baud rate, 8-N-1.
 - Uses a 1024-byte UART receive buffer, configured before serial initialisation.
 - Accepts frames for exactly 111 LEDs.
 - Checks the Adalight header and XOR checksum before accepting a payload.
@@ -107,7 +115,7 @@ The standalone firmware is deliberately limited to the functions required by thi
 - Does not emit debug text on the Adalight serial port; debug output would corrupt the protocol stream.
 - Does not use Wi-Fi. ESP8266 Arduino core 3.x keeps Wi-Fi off at boot unless the sketch starts it, and this firmware never does.
 
-The current implementation is fixed to 111 LEDs, GPIO2/UART1 output, GRB order, 230400 baud, a 2500 ms timeout and a 2000 mA current limit. To use different hardware or settings, modify the constants at the top of `firmware/src/main.cpp` and rebuild.
+The current implementation is fixed to 111 LEDs, GPIO2/UART1 output, GRB order, a 230400-baud default, a 2500 ms timeout and a 2000 mA current limit. To use different hardware or settings, modify the constants at the top of `firmware/src/main.cpp` and rebuild.
 
 ### Current limit
 
@@ -169,7 +177,7 @@ pio run -e nodemcuv2 -t upload --upload-port COM4
 - `-t upload` builds the firmware if needed and then flashes it.
 - `--upload-port COM4` selects the serial port of the controller.
 
-The PlatformIO upload speed is 115200 baud. This is separate from the firmware's runtime Adalight baud rate of 230400 baud.
+The PlatformIO upload speed is 115200 baud for both builds. The firmware uses a separate runtime baud rate for Adalight frames.
 
 The ESP8266 serial ROM bootloader provides a recovery path if the application firmware is not functioning. Keep a known-good firmware image and, where practical, a full-flash backup before experimenting with firmware changes. The firmware does not provide Wi-Fi or a web-based recovery interface.
 
@@ -180,7 +188,7 @@ The ESP8266 serial ROM bootloader provides a recovery path if the application fi
 3. **Updating from a version before 1.0.0:** delete `WLED-USB-Adalight.js` from the same directory. Both files match the same USB VID/PID, so keeping both causes a device-match conflict.
 4. Fully exit SignalRGB from its system-tray icon and launch it again.
 5. Confirm the controller appears as **ESP8266 USB Adalight (111 LEDs)** and the plugin origin is **User**.
-6. Check the device console for a successful connection to the controller's COM port at **230400 baud**.
+6. Check the device console for a successful connection at the firmware's runtime baud rate. The default is **230400 baud**.
 7. **Updating from a version before 1.0.0:** the device name changed from "WLED USB Adalight (111 LEDs)", so SignalRGB treats it as a new device. Place and scale it again on the **Layouts** page.
 
 The plugin identifies the USB device by VID/PID (`1A86:7523`), not by a fixed COM port. Other CH340 devices can use the same identifiers and may cause a device-match conflict. Close serial monitors, firmware tools, and other applications that may hold the COM port before starting SignalRGB.
@@ -214,6 +222,16 @@ Each frame consists of:
 For 111 LEDs, the header is `41 64 61 00 6E 3B`, the payload is 333 bytes and the complete frame is 339 bytes. The plugin sends RGB triplets; the firmware/library applies the strip's GRB output order.
 
 ## Status
+
+### Version 1.0.2
+
+The **Serial Baud Rate** setting supports 230400 and 460800. The setting is read when the plugin opens the port. See [Optional 460800-baud setup](#optional-460800-baud-setup).
+
+Forced Mode reuses the existing RGB payload until the selected colour changes. Canvas mode and the black shutdown frame invalidate that payload. The serial frame format and send cadence are unchanged.
+
+Mocked checks verified unchanged-colour frame sends, colour and mode changes, reconnect, and restoration of the forced colour after shutdown.
+
+Both firmware variants built successfully. On the tested ESP8266 and CH340 with SignalRGB 2.5.86, the strip followed the effect at 460800 baud without visible flicker or incorrect colours, went black when streaming stopped, and resumed when streaming restarted.
 
 ### Version 1.0.1
 
@@ -294,7 +312,7 @@ Before version 1.0.0, the minimum gap was 40 ms. At a 30 ms `Render()` interval 
 
 - Confirm the external 5 V supply is on and the controller and strip share ground.
 - Confirm the strip data input is connected to GPIO2/D4.
-- Confirm SignalRGB reports a successful connection at 230400 baud.
+- Confirm SignalRGB reports a successful connection at the firmware baud rate. Use 230400 for the default firmware or 460800 for the matching optional build.
 - Remember that the firmware turns the strip off after 2500 ms without a complete valid Adalight frame.
 
 ### Bright or white effects look dimmer than expected
